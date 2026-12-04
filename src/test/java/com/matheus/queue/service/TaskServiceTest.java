@@ -35,23 +35,23 @@ class TaskServiceTest {
     private TaskRepository repository;
 
     private static final Instant NOW = Instant.parse("2026-11-03T18:00:00Z");
+    private static final Instant ARRIVED_AT = NOW.minus(10, ChronoUnit.MINUTES);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private TaskService service;
-
+    
     @BeforeEach
     void setUp() {
         service = new TaskService(repository, clock);
     }
 
     private static Task withStatus(long id, Status status) {
-        Instant arrivedAt = NOW.minus(10, ChronoUnit.MINUTES);
         return Task.builder()
                 .id(id)
                 .description("task " + id)
                 .priority(Priority.MEDIUM)
                 .status(status)
-                .createdAt(arrivedAt)
-                .queuedAt(arrivedAt)
+                .createdAt(ARRIVED_AT)
+                .queuedAt(ARRIVED_AT)
                 .build();
     }
 
@@ -110,6 +110,19 @@ class TaskServiceTest {
         verify(repository, never()).save(any());
     }
 
+    @ParameterizedTest(name = "status {0} não pode ser devolvido")
+    @EnumSource(value = Status.class, names = { "PENDING", "DONE", "CANCELLED" })
+    @DisplayName("Devolver quem não está PROCESSING responde 409 e não salva")
+    void requeueTask_invalidStatus(Status status) {
+        when(repository.findById(1L)).thenReturn(Optional.of(withStatus(1, status)));
+
+        assertThatThrownBy(() -> service.requeueTask(1L))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        verify(repository, never()).save(any());
+    }
+
     @Test
     @DisplayName("Chamado inexistente devolve 404")
     void getById_notFound() {
@@ -132,6 +145,23 @@ class TaskServiceTest {
 
         assertThat(cancelled.getStatus()).isEqualTo(Status.CANCELLED);
         assertThat(cancelled.getProcessedAt()).isNull();
+        verify(repository).save(task);
+    }
+
+    @Test
+    @DisplayName("Devolver quem está em atendimento: vira PENDING, com nova entrada na fila, mantendo a data de chegada e sem data de conclusão")
+    
+    void requeueTask_processing() {
+        Task task = withStatus(1, Status.PROCESSING);
+        when(repository.findById(1L)).thenReturn(Optional.of(task));
+        when(repository.save(any(Task.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Task requeued = service.requeueTask(1L);
+
+        assertThat(requeued.getStatus()).isEqualTo(Status.PENDING);
+        assertThat(requeued.getQueuedAt()).isEqualTo(NOW);
+        assertThat(requeued.getCreatedAt()).isEqualTo(ARRIVED_AT);
+        assertThat(requeued.getProcessedAt()).isNull();
         verify(repository).save(task);
     }
 }

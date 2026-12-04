@@ -57,4 +57,11 @@ public class TaskController {
             @Parameter(description = "Número do chamado", example = "1") @PathVariable Long id) {
         return service.cancelTask(id);
     }
+
+    @Operation(summary = "Devolver para a fila", description = "A pessoa foi chamada mas não compareceu: volta a aguardar, no fim da fila da sua prioridade.")
+    @PostMapping("/{id}/requeue")
+    public Task requeue(
+            @Parameter(description = "Número do chamado", example = "1") @PathVariable Long id) {
+        return service.requeueTask(id);
+    }
 }

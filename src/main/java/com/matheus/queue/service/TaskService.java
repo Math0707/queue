@@ -53,7 +53,8 @@ public class TaskService {
                 case PENDING -> "Não é possível concluir: a pessoa ainda não foi chamada.";
                 case DONE -> "Não é possível concluir: o atendimento já foi concluído.";
                 case CANCELLED -> "Não é possível concluir: o atendimento foi cancelado.";
-                case PROCESSING -> throw new IllegalStateException("PROCESSING deveria ter sido tratado antes do switch");
+                case PROCESSING ->
+                    throw new IllegalStateException("PROCESSING deveria ter sido tratado antes do switch");
             };
             throw new ResponseStatusException(HttpStatus.CONFLICT, mensagem);
         }
@@ -74,6 +75,23 @@ public class TaskService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, mensagem);
         }
         task.setStatus(Status.CANCELLED);
+        return repository.save(task);
+    }
+
+    public Task requeueTask(Long id) {
+        Task task = getById(id);
+        if (task.getStatus() != Status.PROCESSING) {
+            String mensagem = switch (task.getStatus()) {
+                case PENDING -> "Não é possível devolver para a fila: a pessoa já está aguardando.";
+                case DONE -> "Não é possível devolver para a fila: o atendimento já foi concluído.";
+                case CANCELLED -> "Não é possível devolver para a fila: o atendimento foi cancelado.";
+                case PROCESSING ->
+                    throw new IllegalStateException("PROCESSING deveria ter sido tratado antes do switch");
+            };
+            throw new ResponseStatusException(HttpStatus.CONFLICT, mensagem);
+        }
+        task.setStatus(Status.PENDING);
+        task.setQueuedAt(Instant.now(clock));
         return repository.save(task);
     }
 }
